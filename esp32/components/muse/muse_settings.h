@@ -184,10 +184,6 @@ void muse_settings_set_haptics(bool on);
  * then does Settings show the Developer row. */
 bool muse_settings_developer(void);
 void muse_settings_set_developer(bool on);
-/* An owner change (an unpair, a reset, a new owner's setup): the live copies of the Muse server, VM and device token
- * set by hand and Developer mode back to their defaults. Their NVS records went before the pairing's erase, on every
- * image (main/owner_data.c, muse_owner_keys.h). Works before muse_settings_init too (SAFE mode never starts Muse). */
-void muse_settings_forget_owner(void);
 void muse_settings_set_text_size(int size);
 void muse_settings_set_wifi_on(bool on);
 void muse_settings_set_ble_on(bool on);

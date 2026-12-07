@@ -20,6 +20,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 from pathlib import Path
 
 STATE_DIR_ENV = "MUSEGADGET_STATE_DIR"
@@ -30,6 +31,11 @@ IDENTITY_FILE = "identity.json"
 PAIRING_FILE = "pairing.json"
 SDK_TOKEN_ENV = "MUSEGADGET_SDK_TOKEN"
 SDK_TOKEN_FILE = "sdk_token"
+ERROR_REPORT_FILE = "error_report.json"
+# What unpairing keeps in the state directory: the device's identity, its maker's SDK token and the run record
+# error_report.py keeps while the service runs. Everything else there is the owner's and goes (forget_owner()), so a
+# file added later goes too.
+KEEP_FILES = (IDENTITY_FILE, SDK_TOKEN_FILE, ERROR_REPORT_FILE)
 # "1": new pairings offer gadget- node ids (identity.py). Off by default; turn
 # it on for development.
 GADGET_NODE_ID_ENV = "MUSEGADGET_GADGET_NODE_ID"
@@ -143,6 +149,25 @@ def save_json(name: str, data: dict, directory: Path | None = None) -> None:
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+
+
+def forget_owner(directory: Path | None = None) -> None:
+    """Unpair: remove everything in the state directory but KEEP_FILES, the pairing and whatever else the owner left."""
+    directory = directory or state_dir()
+    try:
+        entries = list(directory.iterdir())
+    except FileNotFoundError:
+        return
+    for path in entries:
+        if path.name in KEEP_FILES:
+            continue
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        else:
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
 
 
 def delete_json(name: str, directory: Path | None = None) -> None:

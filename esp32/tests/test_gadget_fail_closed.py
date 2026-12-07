@@ -215,19 +215,23 @@ class AnOwnerChangesCleanupSurvivesACut(unittest.TestCase):
                         commit.index("if (resetup && !config_reprovision_commit()) return false;"))
         self.assertLess(commit.index('bool forgot = passcode_forget("Link setup");'),
                         commit.index("s_owner_wipe_retire = forgot && links;   // the mark goes once the cleanup is verified"))
-        # A committed owner change also forgets the apps, the bonds and the hand-set Muse server/token; never on a
-        # rollback (after the commit point); a failed erase keeps the mark.
-        self.assertLess(commit.index("if (resetup && !config_reprovision_commit()) return false;"),
-                        commit.index('bool links = owner_change_forget("Link setup", true);'))
-        self.assertLess(commit.index('bool links = owner_change_forget("Link setup", true);'),
-                        commit.index("s_owner_wipe_retire = forgot && links;"))
+        # A committed owner change also forgets the owner's settings, apps and bonds, before the late part with the
+        # passcode; never on a rollback (after the commit point); a failed erase keeps the mark.
+        links = 'bool links = !resetup || owner_change_forget("Link setup", true);'
+        self.assertLess(commit.index("if (resetup && !config_reprovision_commit()) return false;"), commit.index(links))
+        self.assertLess(commit.index(links), commit.index('bool forgot = passcode_forget("Link setup");'))
+        self.assertLess(commit.index(links), commit.index("s_owner_wipe_retire = forgot && links;"))
         forget = fn(APP, "static bool owner_change_forget(const char *why, bool keep_phone) {")
-        self.assertIn("    bool wiped = owner_data_forget(why);   // false: its mark wasn't recorded, so this one stays\n"
-                      "    if (!keep_phone || !ble_server_forget_bonds_but_connected()) ble_server_forget_bonds();\n"
-                      "#if CONFIG_MUSE_ENABLED\n    muse_settings_forget_owner();", forget)
+        self.assertIn("    bool wiped = owner_data_forget(why, false);   // false: its mark wasn't recorded, so this one stays\n"
+                      "    if (!keep_phone || !ble_server_forget_bonds_but_connected()) ble_server_forget_bonds();\n",
+                      forget)
         # An unpair and a reset still forget every bond.
-        self.assertIn("ble_server_forget_bonds();\n#if CONFIG_MUSE_ENABLED\n    muse_settings_forget_owner();",
-                      fn(APP, "static void forget_owner_links(void) {"))
+        self.assertIn("ble_server_forget_bonds();", fn(APP, "static void forget_owner_links(void) {"))
+        # A Wi-Fi gadget's re-setup restarts once auth_ok is out too, as a token-only one does (owner_data.h).
+        provision = fn(APP, "static void on_provision(")
+        wifi_commit = provision[provision.index('stop_setup_ble("provision");'):]
+        self.assertLess(wifi_commit.index("if (owner_data_restart_owed()) {"),
+                        wifi_commit.index("restart_after_setup_reset();"))
         self.assertEqual(APP.count("owner_change_forget(\""), 2)   # the commit and the replay
         self.assertNotIn("config_erase_key(OWNER_WIPE_KEY)", commit)   # retired only once verified
         # The mark retires only once the face's erase worked and the passcode store is clean; the tick loops retire
@@ -251,6 +255,7 @@ class AnOwnerChangesCleanupSurvivesACut(unittest.TestCase):
         self.assertIn("} else if (owner_wipe && restored) {\n        (void)config_erase_key(OWNER_WIPE_KEY);", run)
         rp = fn(APP, "static void owner_wipe_replay(void) {")
         self.assertIn('bool links = owner_change_forget("an owner change cut short", false);   // no phone to keep at boot\n'
+                      '    bool forgot = passcode_forget("an owner change cut short");\n'
                       '    s_owner_wipe_retire = forgot && links;', rp)
         self.assertLess(rp.index('passcode_forget("an owner change cut short");'), rp.index("owner_wipe_retire();"))
         self.assertNotIn("config_erase_key(OWNER_WIPE_KEY)", rp)

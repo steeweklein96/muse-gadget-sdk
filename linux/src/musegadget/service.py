@@ -167,7 +167,7 @@ class Service:
             if outcome is Outcome.STOPPED:
                 return
             if outcome is Outcome.UNPAIRED:
-                config.delete_json(config.PAIRING_FILE)
+                config.forget_owner()
                 log.warning("pairing removed; run `musegadget pair` to set up again")
                 continue
             healthy = lasted >= HEALTHY_SESSION_S
@@ -288,7 +288,7 @@ class Service:
             log.info("device token rotated")
             return pairing
         if status == 401:
-            config.delete_json(config.PAIRING_FILE)
+            config.forget_owner()
             log.error("pairing revoked; run `musegadget pair` to set up again")
             return None
         # Transient failure: keep using the current token while it still works.

@@ -552,6 +552,27 @@ static const char *const WIFI_KEYS[] = {
 };
 #define WIFI_KEY_COUNT (sizeof(WIFI_KEYS) / sizeof(WIFI_KEYS[0]))
 
+bool config_store_owns(const char *key) {
+    // Not in REPROVISION_KEYS, WIFI_KEYS or DEVICE_KEY_KEYS: the markers, the journals and avatar sync's VM, which
+    // config_clear_pairing() erases with the pairing.
+    static const char *const own[] = {
+        "setup_complete", "rp_open", "tok_update", "owner_reset", "avatar_vm",
+    };
+    for (size_t i = 0; i < REPROVISION_COUNT; i++) {
+        if (!strcmp(key, REPROVISION_KEYS[i][0]) || !strcmp(key, REPROVISION_KEYS[i][1])) return true;
+    }
+    for (size_t i = 0; i < WIFI_KEY_COUNT; i++) {
+        if (!strcmp(key, WIFI_KEYS[i])) return true;
+    }
+    for (size_t i = 0; i < DEVICE_KEY_KEY_COUNT; i++) {
+        if (!strcmp(key, DEVICE_KEY_KEYS[i]) || !strcmp(key, DEVICE_KEY_KEPT_KEYS[i])) return true;
+    }
+    for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++) {
+        if (!strcmp(key, own[i])) return true;
+    }
+    return false;
+}
+
 static bool finish_owner_reset(owner_reset_t scope) {
     // The intent is already durable. An older writer may still be inside NVS;
     // leave the intent for retry/boot instead of racing its eventual commit.

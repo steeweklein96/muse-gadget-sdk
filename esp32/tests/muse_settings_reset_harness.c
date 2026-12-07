@@ -14,9 +14,10 @@
  * limitations under the License.
  */
 
-/* muse_settings.c on the host (tests/test_link_reset_forgets_pairings.py): an owner change puts the live Muse
- * server, VM, device token and Developer mode back to their defaults (main/owner_data.c erases their records), and
- * the owner's wake word and photo notes, off, keep no record a later image could read as on. */
+/* muse_settings.c on the host (tests/test_link_reset_forgets_pairings.py): after an owner change (main/owner_data.c
+ * erases every record of the namespace but Wi-Fi, and the gadget restarts) the Muse server, VM, device token and
+ * Developer mode boot at their defaults, and the owner's wake word and photo notes, off, keep no record a later image
+ * could read as on. */
 #include <assert.h>
 #include "esp_log.h"
 #ifndef ESP_ERR_NVS_NOT_FOUND
@@ -106,6 +107,7 @@ static void changed(muse_setting_t what)
 
 int main(void)
 {
+    const __typeof__(s) at_boot = s;   /* this file's RAM as a boot finds it */
     assert(muse_settings_init() == ESP_OK);
     muse_settings_set_listener(changed);
     char host[MUSE_HOST_MAX + 1], vm[MUSE_VM_MAX + 1];
@@ -113,13 +115,19 @@ int main(void)
     muse_settings_set_hatch_vm("vm-b");
     assert(muse_settings_set_hatch_token("tok-5", false) == ESP_OK);
     muse_settings_set_developer(true);
-    unsigned servers = server_notices, developers = developer_notices;
-    muse_settings_forget_owner();
+    assert(server_notices && developer_notices);
+    /* The owner change: every record goes but Wi-Fi's, then the restart (this file's RAM as a boot finds it). */
+    for (int i = 0; i < 8; i++) {
+        if (strcmp(nv[i].key, MUSE_SETTINGS_KEY_SSID) && strcmp(nv[i].key, MUSE_SETTINGS_KEY_PASS)) {
+            memset(&nv[i], 0, sizeof(nv[i]));
+        }
+    }
+    s = at_boot;
+    assert(muse_settings_init() == ESP_OK);
     muse_settings_hatch_host(host);
     muse_settings_hatch_vm(vm);
     assert(!strcmp(host, "hatch.metaaivm.com") && !vm[0] && muse_settings_hatch_token_len() == 0);
     assert(!muse_settings_developer());
-    assert(server_notices == servers + 1 && developer_notices == developers + 1);   /* the UI and chat follow now */
 
     /* The opt-ins: on is a record, off is none, which takes no entry and is what an owner change leaves. */
     muse_settings_set_wakeword_on(true);

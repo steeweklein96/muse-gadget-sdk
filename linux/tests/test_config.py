@@ -65,3 +65,18 @@ def test_load_json_does_not_mistake_permission_denied_for_missing(tmp_path):
             config.load_json("identity.json", tmp_path)
     finally:
         path.chmod(0o600)
+
+
+def test_unpairing_keeps_only_the_device_files(tmp_path):
+    # Everything an owner left goes, a file no one listed included; the identity, the SDK token and the run record stay.
+    for name in (config.IDENTITY_FILE, config.SDK_TOKEN_FILE, config.ERROR_REPORT_FILE, config.PAIRING_FILE,
+                 "a_gadgets_own_notes.json"):
+        (tmp_path / name).write_text("{}")
+    (tmp_path / "cache").mkdir()
+    (tmp_path / "cache" / "clip").write_text("1")
+    config.forget_owner(tmp_path)
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted(config.KEEP_FILES)
+
+
+def test_unpairing_without_a_state_directory_does_nothing(tmp_path):
+    config.forget_owner(tmp_path / "missing")

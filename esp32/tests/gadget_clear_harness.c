@@ -88,7 +88,6 @@ static bool reset_setup_with_gate_held(const char *source, setup_reset_scope_t s
     note(ERASE);
     return s_erase_ok;
 }
-static void mg_glue_settings_reset(void) {}
 
 // The device session: the answer is owed from when it's given until it's out.
 static void mg_ble_proof_clear_done(bool erased) {

@@ -929,9 +929,25 @@ static void test_unpair_retiring_an_open_journal_keeps_the_committed_binding(voi
     CHECK(find_entry("rp_open") && find_entry("access_token") && find_entry("dev_key"), "nothing erased");
 }
 
+/* An owner change sweeps Link's store but what it keeps itself (owner_data_forget_late()): every key of the pairing,
+ * its journal, Wi-Fi and the device key is this store's; a setting another file keeps here (the voice volume, the
+ * pixel avatar's style) or one added later is not, and goes. */
+static void test_the_owner_sweep_leaves_the_pairing_to_it(void) {
+    static const char *const own[] = {
+        "access_token", "refresh_token", "auth_token", "mg_proof_k", "setup_wifi", "username", "api_url",
+        "api_url_v2", "noise_host", "pair_sdk_hint", "vm_url", "node_id", "tok_exp", "dev_key", "dev_key_id",
+        "bound_vm_id", "bound_vm_kind", "rp_open", "rp_at", "rp_dk", "setup_complete", "owner_reset", "tok_update",
+        "avatar_vm", "ssid", "password", "wifi_channel", "wifi_others", "wifi_hidden", "wifi_proxy",
+    };
+    for (size_t i = 0; i < sizeof(own) / sizeof(own[0]); i++) CHECK(config_store_owns(own[i]), own[i]);
+    static const char *const others[] = {"voice_volume", "pixel_style", "pix_test_off", "a_new_setting"};
+    for (size_t i = 0; i < sizeof(others) / sizeof(others[0]); i++) CHECK(!config_store_owns(others[i]), others[i]);
+}
+
 int main(void) {
     test_setup_marker_fails_closed();
     test_lookup_is_tri_state();
+    test_the_owner_sweep_leaves_the_pairing_to_it();
     test_erase_propagates_commit_failure();
     test_token_pair_is_one_update();
     test_token_pair_reader_never_mixes_pairs();

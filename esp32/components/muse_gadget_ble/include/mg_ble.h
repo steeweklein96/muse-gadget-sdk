@@ -326,9 +326,6 @@ void mg_ble_init(const mg_ble_platform_t *platform);
  * gadget is set up, and drops a token proof made with the old key. */
 void mg_ble_setup_changed(void);
 
-/* Erases the settings kept on the device (7, 13, 14, the buzz, the queue):
- * defaults from the next boot (a factory reset; the caller restarts). */
-void mg_ble_settings_reset(void);
 
 /* The pairing changed hands (a setup reset, or a new setup's commit): the
  * offline clips go, so the next owner can't read the last one's, and a clip
