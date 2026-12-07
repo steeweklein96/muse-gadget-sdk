@@ -32,9 +32,13 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))   # its helpers, also when run from esp32/ as tests.<module>
+from host_sanitizers import sanitizer_flags  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -124,7 +128,7 @@ class OwnerDataWipe(unittest.TestCase):
                 exe = stage / "owner_data"
                 nvs = wg1200_nvs if "CONFIG_MUSE_BOARD_WXM_WG1200" in options else '"nvs"'
                 built = subprocess.run(
-                    [*cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", "-fsanitize=address,undefined", *marks,
+                    [*cc, "-std=gnu11", "-Wall", "-Wextra", "-Werror", *sanitizer_flags(), *marks,
                      f"-DMUSE_NVS={nvs}",
                      "-include", str(ROOT / "tests/host_compat.h"),
                      "-I", tmp, "-I", str(ROOT / "tests"), "-I", str(ROOT / "main"), "-I", str(ROOT / "components/muse"),
