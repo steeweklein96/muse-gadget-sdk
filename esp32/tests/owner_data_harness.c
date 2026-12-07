@@ -361,10 +361,15 @@ static unsigned s_face_forgets;
 static inline bool mg_face_forget(const char *why) { (void)why; s_face_forgets++; return true; }
 static inline bool config_erase_key(const char *key) { (void)key; return true; }
 static inline void muse_passcode_forget(const char *why) { (void)why; }   /* the live lock (Muse UI builds) */
+static bool s_set_up;                  /* the gadget is set up (a setup's commit): its new phone keeps its bond */
+static inline bool config_setup_complete(void) { return s_set_up; }
 #include "app_passcode_forget.inc"
 void muse_wakeword_set_enabled(bool on) { s_listening = on; }
 void muse_settings_set_photo_notes(bool on) { s_photo_notes = on; }
 bool mg_glue_queue_forget(const char *why) { assert(why); s_queue_forgets++; return true; }
+/* The restart's steps (muse_restart.c): the last one set, run by the test as a restart would. */
+static void (*s_pre)(void);
+void muse_restart_set_pre(void (*fn)(void)) { s_pre = fn; }
 bool muse_avatar_files_mounted(void) { return s_files_mounted; }
 void wg1200_weather_forget_owner(void) { s_weather_forgets++; }
 
@@ -387,7 +392,7 @@ static void owned(void) {
     s_fail_stuck = s_task_fails = s_table_8mb = s_nvs_fails = s_erase_fails = s_table_fails = s_iter_fails = false;
     s_files_mounted = false;
     s_unreadable = NULL;
-    s_listening = s_photo_notes = false;
+    s_listening = s_photo_notes = s_set_up = false;
     s_tasks = s_apps_forgets = s_queue_forgets = s_weather_forgets = s_face_forgets = 0;
     s_on_erase = NULL;
 }
@@ -593,7 +598,7 @@ static void every_setting_goes_but_the_keep_list(void) {
     assert(s_weather_forgets == 1);   /* and the weather task's own copies */
 #endif
     /* Once the pairing's erase is verified: the lock, the face and what the owner left in Link's store. */
-    assert(owner_data_forget_late());
+    assert(owner_data_forget_late(false));
     for (size_t i = 0; i < N(k_late_only); i++) assert(!find(k_late_only[i].ns, k_late_only[i].key));
     all_present();
     assert(!owner_data_late_owed());
@@ -604,17 +609,55 @@ static void every_setting_goes_but_the_keep_list(void) {
 static void the_late_part_stays_owed_until_done(void) {
     owned();
     /* Every setup's commit runs it: with nothing owed it writes nothing, not even its mark's namespace. */
-    assert(owner_data_forget_late() && used() == 0);
+    assert(owner_data_forget_late(false) && used() == 0);
     put_u8("mg_face", "rec", 1);
     assert(owner_data_forget("BLE unpair", false) && owner_data_late_owed());
     s_erase_fails = true;
-    assert(!owner_data_forget_late() && owner_data_late_owed() && find("mg_face", "rec"));
+    assert(!owner_data_forget_late(false) && owner_data_late_owed() && find("mg_face", "rec"));
     s_erase_fails = false;
     s_unreadable = "late";
     assert(owner_data_late_owed());
     s_unreadable = NULL;
-    assert(owner_data_forget_late() && !owner_data_late_owed() && !find("mg_face", "rec"));
+    assert(owner_data_forget_late(false) && !owner_data_late_owed() && !find("mg_face", "rec"));
     printf("the late part stays owed until it's done\n");
+}
+
+/* The bonds go with a late part that has no phone to keep (the gadget isn't set up): its mark stays until they have.
+ * A setup's commit keeps them (its new phone's), and the early part never touches them (ble_server.c's). */
+static void the_bonds_go_with_a_late_part_with_no_phone(void) {
+    owned();
+    put_u8("nimble_bond", "peer_sec_1", 1);
+    assert(owner_data_forget("BLE unpair", false) && find("nimble_bond", "peer_sec_1"));
+    assert(owner_data_forget_late(false) && find("nimble_bond", "peer_sec_1"));
+    assert(owner_data_forget("BLE unpair", false));
+    s_erase_fails = true;
+    assert(!owner_data_forget_late(true) && owner_data_late_owed() && find("nimble_bond", "peer_sec_1"));
+    s_erase_fails = false;
+    assert(owner_data_forget_late(true) && !owner_data_late_owed() && !find("nimble_bond", "peer_sec_1"));
+    /* app.c's passcode_forget() tells them apart by whether the gadget is set up. */
+    put_u8("nimble_bond", "peer_sec_2", 1);
+    s_set_up = true;
+    assert(passcode_forget("Link setup") && find("nimble_bond", "peer_sec_2"));
+    s_set_up = false;
+    assert(passcode_forget("setup reset") && !find("nimble_bond", "peer_sec_2"));
+    printf("the bonds go with a late part that has no phone to keep\n");
+}
+
+/* What a component writes back between the owner change and its restart (a setting saved whole from RAM) goes at
+ * the restart, before the RAM does, in the forget's scope. */
+static void the_restart_erases_what_was_written_back(void) {
+    owned();
+    s_pre = NULL;
+    put_u8(MUSE_SETTINGS_NS, MUSE_SETTINGS_KEY_SSID, 1);
+    assert(owner_data_forget("factory reset", true));
+    owner_data_sweep_at_restart();
+    assert(s_pre);
+    put_u8("mg", "settings", 7);                                 /* saved from what mg_ble held in RAM */
+    put_u8(MUSE_SETTINGS_NS, MUSE_SETTINGS_KEY_SSID, 1);           /* and Muse's Wi-Fi copy, which this reset forgot */
+    put_u8("phy", "cal_data", 1);
+    s_pre();
+    assert(!find("mg", "settings") && !find(MUSE_SETTINGS_NS, MUSE_SETTINGS_KEY_SSID) && find("phy", "cal_data"));
+    printf("the restart erases what was written back\n");
 }
 
 /* NVS that can't be listed, or a table that can't be read, stops the reset: nothing tells what's the owner's. */
@@ -866,9 +909,9 @@ static void the_lock_goes_only_after_the_pairing(void) {
            nvs_set_blob(h, MUSE_SETTINGS_KEY_PASSCODE, lock, sizeof(lock)) == ESP_OK);
     assert(owner_data_forget("BLE unpair", false) && find(MUSE_SETTINGS_NS, MUSE_SETTINGS_KEY_PASSCODE));
     s_erase_fails = true;   /* one that won't erase says so */
-    assert(!owner_data_forget_late() && find(MUSE_SETTINGS_NS, MUSE_SETTINGS_KEY_PASSCODE));
+    assert(!owner_data_forget_late(false) && find(MUSE_SETTINGS_NS, MUSE_SETTINGS_KEY_PASSCODE));
     s_erase_fails = false;
-    assert(owner_data_forget_late() && !find(MUSE_SETTINGS_NS, MUSE_SETTINGS_KEY_PASSCODE));
+    assert(owner_data_forget_late(false) && !find(MUSE_SETTINGS_NS, MUSE_SETTINGS_KEY_PASSCODE));
     printf("the passcode goes once the pairing has\n");
 }
 
@@ -974,6 +1017,11 @@ int main(int argc, char **argv) {
         printf("ok\n");
         return 0;
     }
+    if (argc > 1 && !strcmp(argv[1], "restart")) {   /* its own run: a forget arms the restart's sweep */
+        the_restart_erases_what_was_written_back();
+        printf("ok\n");
+        return 0;
+    }
     if (argc > 1 && !strcmp(argv[1], "boot")) {   /* a boot with a wipe the last run marked */
 #if FILES_LIVE
         the_next_boot_wipes_marked_files();
@@ -985,6 +1033,7 @@ int main(int argc, char **argv) {
     every_setting_goes_but_the_keep_list();
     the_late_part_stays_owed_until_done();
     what_cant_be_read_stops_the_reset();
+    the_bonds_go_with_a_late_part_with_no_phone();
     a_record_that_stays_stops_the_reset();
     a_full_nvs_still_records_the_wipe();
     a_fix_off_the_globe_is_never_kept();

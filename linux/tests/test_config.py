@@ -80,3 +80,15 @@ def test_unpairing_keeps_only_the_device_files(tmp_path):
 
 def test_unpairing_without_a_state_directory_does_nothing(tmp_path):
     config.forget_owner(tmp_path / "missing")
+
+
+def test_unpairing_takes_the_pairing_last(tmp_path, monkeypatch):
+    # Cut short, the device is still paired, so the next unpair finishes it.
+    (tmp_path / config.PAIRING_FILE).write_text("{}")
+    (tmp_path / "notes.json").write_text("{}")
+    order = []
+    real = config.Path.unlink
+    monkeypatch.setattr(config.Path, "unlink", lambda self, *a, **k: (order.append(self.name), real(self, *a, **k)))
+    config.forget_owner(tmp_path)
+    assert order == ["notes.json", config.PAIRING_FILE]
+

@@ -223,10 +223,13 @@ class AnOwnerChangesCleanupSurvivesACut(unittest.TestCase):
         self.assertLess(commit.index(links), commit.index("s_owner_wipe_retire = forgot && links;"))
         forget = fn(APP, "static bool owner_change_forget(const char *why, bool keep_phone) {")
         self.assertIn("    bool wiped = owner_data_forget(why, false);   // false: its mark wasn't recorded, so this one stays\n"
-                      "    if (!keep_phone || !ble_server_forget_bonds_but_connected()) ble_server_forget_bonds();\n",
-                      forget)
-        # An unpair and a reset still forget every bond.
-        self.assertIn("ble_server_forget_bonds();", fn(APP, "static void forget_owner_links(void) {"))
+                      "    if (!keep_phone || !ble_server_forget_bonds_but_connected()) ble_server_forget_bonds();\n"
+                      "#if CONFIG_MUSE_ENABLED\n    muse_settings_forget_owner();", forget)
+        # An unpair and a reset still forget every bond, and Muse's session with the last owner's VM ends.
+        self.assertIn("ble_server_forget_bonds();\n#if CONFIG_MUSE_ENABLED\n    muse_settings_forget_owner();",
+                      fn(APP, "static void forget_owner_links(void) {"))
+        # An owner change's restart erases what was written back since, before the RAM goes (owner_data.h).
+        self.assertIn("owner_data_sweep_at_restart();", fn(APP, "static void restart_after_setup_reset(void) {"))
         # A Wi-Fi gadget's re-setup restarts once auth_ok is out too, as a token-only one does (owner_data.h).
         provision = fn(APP, "static void on_provision(")
         wifi_commit = provision[provision.index('stop_setup_ble("provision");'):]
@@ -247,10 +250,15 @@ class AnOwnerChangesCleanupSurvivesACut(unittest.TestCase):
         self.assertIn("return erased;", fn((ROOT / "main" / "mg_face.c").read_text(), "bool mg_face_forget(const char *why)\n{"))
         run = APP[APP.index("void app_run(void) {"):]
         recover = 'bool restored = config_reprovision_recover() == CONFIG_RECOVER_RESTORED;'
-        self.assertLess(run.index("bool owner_wipe = config_key_lookup(OWNER_WIPE_KEY) != CONFIG_KEY_NOT_FOUND;"),
-                        run.index(recover))
+        self.assertLess(run.index("bool owner_wipe = wipe_mark != CONFIG_KEY_NOT_FOUND;"), run.index(recover))
         self.assertLess(run.index("bool rolled_back = config_reprovision_open();"), run.index(recover))
-        self.assertIn("if (owner_wipe && !rolled_back) {\n        s_owner_wipe_due = true;", run)
+        self.assertIn("if (owner_wipe && !rolled_back) {", run)
+        # Replayed at once, before Wi-Fi, BLE or SAFE mode let anyone use the gadget.
+        due = run[run.index("if (owner_wipe && !rolled_back) {"):]
+        self.assertLess(due.index("s_owner_wipe_due = true;"), due.index("owner_wipe_replay();"))
+        self.assertLess(due.index("owner_wipe_replay();"), due.index("} else if (owner_wipe && restored) {"))
+        # A mark read that failed is read again before it counts as owed.
+        self.assertIn("if (wipe_mark == CONFIG_KEY_LOOKUP_ERROR) wipe_mark = config_key_lookup(OWNER_WIPE_KEY);", run)
         # Dropped only once the old setup is confirmed back: a journal it can't read or restore keeps the mark.
         self.assertIn("} else if (owner_wipe && restored) {\n        (void)config_erase_key(OWNER_WIPE_KEY);", run)
         rp = fn(APP, "static void owner_wipe_replay(void) {")
@@ -259,7 +267,7 @@ class AnOwnerChangesCleanupSurvivesACut(unittest.TestCase):
                       '    s_owner_wipe_retire = forgot && links;', rp)
         self.assertLess(rp.index('passcode_forget("an owner change cut short");'), rp.index("owner_wipe_retire();"))
         self.assertNotIn("config_erase_key(OWNER_WIPE_KEY)", rp)
-        self.assertEqual(APP.count("owner_wipe_replay();"), 2)   # the BLE-only loop and the Wi-Fi path
+        self.assertEqual(APP.count("owner_wipe_replay();"), 1)   # at the boot's decision, before any path splits
         # A commit that failed after the mark (the journal rolled back) never leaves it for the next boot.
         fail = fn(APP, "static void setup_fail_for_session(const char *stage, const char *status,")
         self.assertLess(fail.index("bool restored = resetup && config_reprovision_rollback();"),

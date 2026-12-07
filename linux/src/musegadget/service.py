@@ -67,6 +67,15 @@ TOKEN_REFRESH_AGE_S = 3 * 3600
 TOKEN_RETRY_S = 300
 
 
+
+def forget_owner_of(pairing: dict) -> None:
+    """The owner of `pairing` is gone: their state goes (config.forget_owner), unless the device was paired again
+    while the session that heard it ran, whose new owner's state stays."""
+    if config.load_json(config.PAIRING_FILE) != pairing:
+        log.warning("paired again meanwhile: the new pairing and its state stay")
+        return
+    config.forget_owner()
+
 @dataclass
 class Backoff:
     failures: int = 0
@@ -167,7 +176,7 @@ class Service:
             if outcome is Outcome.STOPPED:
                 return
             if outcome is Outcome.UNPAIRED:
-                config.forget_owner()
+                forget_owner_of(pairing)
                 log.warning("pairing removed; run `musegadget pair` to set up again")
                 continue
             healthy = lasted >= HEALTHY_SESSION_S
@@ -288,7 +297,7 @@ class Service:
             log.info("device token rotated")
             return pairing
         if status == 401:
-            config.forget_owner()
+            forget_owner_of(pairing)
             log.error("pairing revoked; run `musegadget pair` to set up again")
             return None
         # Transient failure: keep using the current token while it still works.

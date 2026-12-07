@@ -152,10 +152,13 @@ def save_json(name: str, data: dict, directory: Path | None = None) -> None:
 
 
 def forget_owner(directory: Path | None = None) -> None:
-    """Unpair: remove everything in the state directory but KEEP_FILES, the pairing and whatever else the owner left."""
+    """Unpair: remove everything in the state directory but KEEP_FILES, the pairing and whatever else the owner left.
+
+    The pairing goes last: cut short, the device is still paired, so the next unpair (the user's, or the Muse's
+    when the device connects) finishes it."""
     directory = directory or state_dir()
     try:
-        entries = list(directory.iterdir())
+        entries = sorted(directory.iterdir(), key=lambda p: p.name == PAIRING_FILE)
     except FileNotFoundError:
         return
     for path in entries:

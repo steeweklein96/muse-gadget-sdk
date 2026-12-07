@@ -61,9 +61,11 @@ bool owner_data_forget(const char *why, bool forget_wifi);
 
 /* The late part, once the pairing's erase is verified (or a setup has committed): the passcode lock (its marker
  * first), the avatar's face, and Link's store but what config_store.c keeps there (config_store_owns()) and the keep
- * list; erased and read back. A reset that fails keeps them (the live lock is the caller's: muse_passcode_forget()).
- * false: one stayed, and the mark owner_data_forget() left stays for a boot to finish (owner_data_late_owed()). */
-bool owner_data_forget_late(void);
+ * list; erased and read back. bonds: no phone to keep (the gadget isn't set up), so the BLE stack's bonds in NVS go
+ * too, and the mark stays until they have. A reset that fails keeps them (the live lock is the caller's:
+ * muse_passcode_forget()). false: one stayed, and the mark owner_data_forget() left stays for a boot to finish
+ * (owner_data_late_owed()). */
+bool owner_data_forget_late(bool bonds);
 
 /* True while a late part is owed: owner_data_forget() ran and owner_data_forget_late() hasn't finished. A boot that
  * finds the gadget no longer set up finishes it; one still set up (a reset that failed, a new owner's setup) leaves
@@ -82,6 +84,10 @@ bool owner_data_short_of_room(void);
  * answer is out; a new owner's setup, once auth_ok is; a re-setup that failed; a boot that forgot an owner), so
  * nothing the last owner's settings left in RAM is used or saved again. */
 bool owner_data_restart_owed(void);
+
+/* That restart, asked for: once a forget ran, the restart's last step erases again whatever a component wrote back
+ * meanwhile from what it held in RAM (a setting saved whole), before the RAM goes. */
+void owner_data_sweep_at_restart(void);
 
 #if CONFIG_MUSE_AVATAR_SYNC && !CONFIG_MUSE_WASM_APPS
 /* True while the avatar may not mount or read "files": from a forget until the next boot, and during a boot's

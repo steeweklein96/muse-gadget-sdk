@@ -49,7 +49,8 @@ BUILDS = {
 }
 
 HEADERS = ["esp_log.h", "esp_partition.h", "nvs.h", "freertos/FreeRTOS.h", "freertos/task.h", "muse_apps.h",
-           "mg_glue.h", "muse_avatar.h", "wg1200_weather.h", "muse_wakeword_glue.h", "muse_settings.h"]
+           "mg_glue.h", "muse_avatar.h", "wg1200_weather.h", "muse_wakeword_glue.h", "muse_settings.h",
+           "muse_restart.h"]
 
 # The partitions an owner change erases: the owner's. Any other a table holds is the unit's or a vendor's
 # (MUSE_KEEP_PARTITIONS, or firmware state and NVS by subtype).
@@ -132,7 +133,7 @@ class OwnerDataWipe(unittest.TestCase):
                      "-o", str(exe)],
                     capture_output=True, text=True)
                 self.assertEqual(built.returncode, 0, built.stderr)
-                for args in ([], ["lookup"], ["mounted"], ["boot"]):   # each its own run, as a boot is
+                for args in ([], ["lookup"], ["mounted"], ["boot"], ["restart"]):   # each its own run, as a boot is
                     ran = subprocess.run([str(exe), *args], capture_output=True, text=True, timeout=60,
                                          env={**os.environ, "ASAN_OPTIONS": "detect_leaks=0:halt_on_error=1"})
                     self.assertEqual(ran.returncode, 0, ran.stdout + ran.stderr)

@@ -338,7 +338,7 @@ static bool owner_data_forget(const char *why, bool forget_wifi) {
 }
 // The late part once more after the old session is gone (finish_setup_reset_with_gate_held()).
 static bool s_late_after_disconnect;
-static bool owner_data_forget_late(void) { s_late_after_disconnect = s_disconnects > 0; return true; }
+static bool owner_data_forget_late(bool bonds) { s_late_after_disconnect = bonds && s_disconnects > 0; return true; }
 static bool owner_data_short_of_room(void) { return s_wipe_full || (s_wipe_needs_room && has("refresh_token")); }
 // Any forget this run: a restart before a new owner (owner_data.h).
 static bool owner_data_restart_owed(void) { return s_owner_wipes > 0; }
@@ -772,6 +772,15 @@ static void explicit_unpairs_keep_wifi(void) {
           "BLE unpair kept the owner's apps and files");
     expect_pairing_gone("BLE unpair");
     expect_wifi_kept("BLE unpair");
+
+    // A token-only gadget's mark that it skipped Wi-Fi goes with the pairing: the Wi-Fi saved since stays through the
+    // unpair and the boot after its restart (kept, the mark made that boot clear a setup cut short, Wi-Fi and all).
+    paired_device();
+    CHECK(config_mark_wifi_skipped(), "fixture");
+    on_unpair();
+    CHECK(!config_wifi_skipped(), "an unpair kept a token-only setup's Wi-Fi mark");
+    boot();
+    expect_wifi_kept("token-only unpair, then boot");
 
     paired_device();
     ws_unpaired_task(NULL);

@@ -40,9 +40,10 @@ class ResetsForgetPairings(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.app = (ROOT / "main" / "app.c").read_text()
 
-    def test_the_helper_forgets_the_bonds(self) -> None:
+    def test_the_helper_forgets_the_bonds_and_ends_muses_session(self) -> None:
         body = _function_body(self.app, "static void forget_owner_links(")
-        self.assertEqual(body.strip(), "ble_server_forget_bonds();")
+        self.assertIn("ble_server_forget_bonds();", body)
+        self.assertRegex(body, r"#if CONFIG_MUSE_ENABLED\s*muse_settings_forget_owner\(\);")
 
     def test_the_shared_reset_calls_it_after_the_verified_erase(self) -> None:
         reset = _function_body(self.app, "static bool reset_setup_with_gate_held(")

@@ -29,6 +29,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "muse_owner_keys.h"
+#include "muse_restart.h"
 #include "nvs.h"
 #if CONFIG_MUSE_WASM_APPS
 #include "muse_apps.h"
@@ -112,6 +113,7 @@ static const char *_Atomic s_why;              /* the last forget's, for the que
 static atomic_bool s_files_busy;                /* a boot's wipe of the last run's files, until they're blank */
 #endif
 static atomic_bool s_forgot;                    /* a forget this run: what the owner's settings left in RAM goes at a restart */
+static atomic_bool s_forgot_wifi;               /* ... one that forgot Wi-Fi */
 static atomic_bool s_short_of_room;             /* the last forget failed only for a mark NVS had no room for */
 
 /* ESP_ERR_NOT_FOUND only when the table has no such partition; any other error (an allocation that failed) is
@@ -214,12 +216,15 @@ static bool listed(const owner_key_t *list, size_t n, const char *ns, const char
     return false;
 }
 
-enum { EARLY, LATE };   /* before the pairing's erase, or once it is verified */
+enum { EARLY, LATE, LATE_BONDS };   /* before the pairing's erase, or once it is verified (with no phone to keep) */
 
-/* Whether a sweep erases an entry: anything not kept, in its phase. Link's own pairing is config_store.c's. */
+/* Whether a sweep erases an entry: anything not kept, in its phase. Link's own pairing is config_store.c's; the BLE
+ * stack's bonds are ble_server.c's, but for a late part with no phone to keep, whose mark stays until they're gone. */
 static bool swept(const char *ns, const char *key, int phase, bool forget_wifi)
 {
-    if (listed(k_own, COUNT(k_own), ns, key) || listed(k_keep, COUNT(k_keep), ns, key)) return false;
+    if (listed(k_own, COUNT(k_own), ns, key)) return phase == LATE_BONDS;
+    if (phase == LATE_BONDS) phase = LATE;
+    if (listed(k_keep, COUNT(k_keep), ns, key)) return false;
     if (!forget_wifi && listed(k_keep_wifi, COUNT(k_keep_wifi), ns, key)) return false;
     if (!listed(k_late, COUNT(k_late), ns, key)) return phase == EARLY;
     return phase == LATE && !(!strcmp(ns, MUSE_LINK_NS) && config_store_owns(key));
@@ -427,6 +432,7 @@ static bool mark_raw(bool *any, bool *full)
 bool owner_data_forget(const char *why, bool forget_wifi)
 {
     atomic_store(&s_forgot, true);
+    if (forget_wifi) atomic_store(&s_forgot_wifi, true);
     /* The microphone and the camera stop now, not at the restart: the owner's opt-ins are theirs alone. */
 #if CONFIG_MUSE_WAKEWORD_ENABLE
     muse_wakeword_set_enabled(false);
@@ -496,7 +502,7 @@ bool owner_data_forget(const char *why, bool forget_wifi)
     return erased && recorded;
 }
 
-bool owner_data_forget_late(void)
+bool owner_data_forget_late(bool bonds)
 {
     /* The lock's own entries in their order first: its marker before the record (muse_passcode_esp.c). */
     bool ok = true;
@@ -509,7 +515,7 @@ bool owner_data_forget_late(void)
             ok = (err == ESP_OK && erase_entry(k_late[i].ns, k_late[i].key)) && ok;
         }
     }
-    ok = sweep(LATE, false) && ok;
+    ok = sweep(bonds ? LATE_BONDS : LATE, false) && ok;
     if (ok && owed(MARK_NS, LATE_KEY, false) && !mark(MARK_NS, LATE_KEY, false, NULL)) ok = false;   /* none: nothing written */
     return ok;
 }
@@ -553,6 +559,18 @@ void owner_data_resume(void)
 bool owner_data_restart_owed(void)
 {
     return atomic_load(&s_forgot);
+}
+
+/* The restart's own step (muse_restart_set_pre()): whatever a component wrote back since the forget (a setting saved
+ * from what it held in RAM) goes before the RAM does. */
+static void sweep_at_restart(void)
+{
+    if (atomic_load(&s_forgot)) (void)sweep(EARLY, atomic_load(&s_forgot_wifi));
+}
+
+void owner_data_sweep_at_restart(void)
+{
+    if (atomic_load(&s_forgot)) muse_restart_set_pre(sweep_at_restart);
 }
 
 #ifdef FILES_LIVE

@@ -677,7 +677,11 @@ what the owner left in Link's store go once the pairing's erase is verified,
 and a boot that finds that cut short on an unpaired gadget finishes it. A boot
 that finds an unpair cut short finishes it the same way. Every owner change
 restarts the gadget before a new owner uses it (after its answer, a new owner's
-`auth_ok`, or at boot), so nothing the last owner's settings left in RAM stays.
+`auth_ok`, or at boot), so nothing the last owner's settings left in RAM stays;
+the restart's last step erases again whatever a component wrote back meanwhile
+(`owner_data_sweep_at_restart()`), and Muse's session with the last owner's VM
+ends at once (`muse_settings_forget_owner()`). The phones bonded over BLE go with
+the late part when no phone is kept (its mark stays until they have).
 The partitions are marked in NVS before the pairing's erase (no reset
 without the mark; with NVS too full for it or for the reset's own record, the
 last owner's entries a set-up gadget can do without, the refresh token among
@@ -1290,7 +1294,8 @@ its constants.
   (`owner_wipe`, written before the commit point) is retired only once the
   face record's erase, the passcode store and the server's erase are
   verified (`owner_wipe_retire()`); until then the next boot does the
-  cleanup again, every bond included. A failed setup erases the mark with
+  cleanup again, every bond included, before Wi-Fi, BLE or SAFE mode let
+  anyone use the gadget. A failed setup erases the mark with
   its rollback: the owner who keeps the gadget keeps all of it. The session that committed is used up (`s_consumed_session`):
   another `provision_v2` on it gets `error_pairing_confirm_required`, so a
   new setup takes a new hello and press; a failed attempt's session may

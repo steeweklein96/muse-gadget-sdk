@@ -690,3 +690,23 @@ void muse_settings_set_photo_notes(bool on)
     }
 }
 #endif
+
+/* An owner change: the live server, VM and token Muse talks to go now, so its session with the last owner's VM ends
+ * (MUSE_SETTING_HATCH) before a new owner's setup completes. Their records went with the rest (main/owner_data.c);
+ * everything else this file holds goes at the restart that follows. */
+void muse_settings_forget_owner(void)
+{
+    if (s_lock) {
+        LOCKED({
+            strlcpy(s.host, DEFAULT_HOST, sizeof(s.host));
+            s.vm[0] = '\0';
+            memset(s.token, 0, sizeof(s.token));
+        });
+    }
+    s.developer = false;
+    ESP_LOGI(TAG, "owner change: Muse server, VM, device token and Developer mode back to their defaults");
+    if (s_lock) {
+        notify(MUSE_SETTING_HATCH);
+        notify(MUSE_SETTING_DEVELOPER);
+    }
+}

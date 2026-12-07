@@ -807,3 +807,17 @@ def test_the_service_registers_with_the_pairings_node_id(monkeypatch, stored, us
 
     asyncio.run(scenario())
     assert seen == [(used, used)]
+
+
+def test_an_unpair_heard_late_keeps_a_new_pairing(tmp_path, monkeypatch):
+    # The Muse's unpair (or a revoked token) for the pairing a session ran with: its owner's state goes. Paired again
+    # meanwhile: the new owner's stays.
+    monkeypatch.setenv(config.STATE_DIR_ENV, str(tmp_path))
+    old, new = {"access_token": "a", "refresh_token": "r"}, {"access_token": "b", "refresh_token": "s"}
+    config.save_json(config.PAIRING_FILE, new)
+    config.save_json("notes.json", {"x": 1})
+    service_module.forget_owner_of(old)
+    assert config.load_json(config.PAIRING_FILE) == new and config.load_json("notes.json")
+    service_module.forget_owner_of(new)
+    assert config.load_json(config.PAIRING_FILE) is None and config.load_json("notes.json") is None
+

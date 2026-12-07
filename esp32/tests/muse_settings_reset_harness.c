@@ -115,8 +115,16 @@ int main(void)
     muse_settings_set_hatch_vm("vm-b");
     assert(muse_settings_set_hatch_token("tok-5", false) == ESP_OK);
     muse_settings_set_developer(true);
-    assert(server_notices && developer_notices);
-    /* The owner change: every record goes but Wi-Fi's, then the restart (this file's RAM as a boot finds it). */
+    /* The owner change: the live server, VM, token and Developer mode go at once, and the UI and chat follow (Muse's
+     * session with the last owner's VM ends now, not at the restart). */
+    unsigned servers = server_notices, developers = developer_notices;
+    muse_settings_forget_owner();
+    muse_settings_hatch_host(host);
+    muse_settings_hatch_vm(vm);
+    assert(!strcmp(host, "hatch.metaaivm.com") && !vm[0] && muse_settings_hatch_token_len() == 0);
+    assert(!muse_settings_developer());
+    assert(server_notices == servers + 1 && developer_notices == developers + 1);
+    /* Every record goes but Wi-Fi's, then the restart (this file's RAM as a boot finds it): the defaults again. */
     for (int i = 0; i < 8; i++) {
         if (strcmp(nv[i].key, MUSE_SETTINGS_KEY_SSID) && strcmp(nv[i].key, MUSE_SETTINGS_KEY_PASS)) {
             memset(&nv[i], 0, sizeof(nv[i]));

@@ -498,6 +498,9 @@ bool config_clear_pairing(void) {
         "avatar_vm",     // avatar sync's VM: every image erases it, whether or not it syncs the avatar
         "tok_exp",
         "tok_update",
+        // A token-only setup's mark that it skipped Wi-Fi: the setup's, not the network's. Kept, an unpair that keeps
+        // Wi-Fi would read as that setup cut short at the next boot, which clears the Wi-Fi saved since.
+        "setup_wifi",
     };
     journal_change_begin();   // the journal's marker and copies go too
     journal_state_t journal = journal_state();
