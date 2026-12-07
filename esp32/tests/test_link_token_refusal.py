@@ -70,6 +70,7 @@ FUNCTIONS = (
     "static bool ensure_access_token_ready_with_gate_held(",
     "static int fetch_vms_with_refresh_with_gate_held(",
     "static config_device_key_state_t device_key_state(",
+    "static void load_unbound_vm_choice(",
     "static config_device_key_state_t load_vm_binding(",
     "static void note_bound_vm_unavailable_with_gate_held(",
     "static void note_bound_vm_connected_with_gate_held(",
