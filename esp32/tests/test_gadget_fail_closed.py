@@ -228,8 +228,17 @@ class AnOwnerChangesCleanupSurvivesACut(unittest.TestCase):
         # An unpair and a reset still forget every bond, and Muse's session with the last owner's VM ends.
         self.assertIn("ble_server_forget_bonds();\n#if CONFIG_MUSE_ENABLED\n    muse_settings_forget_owner();",
                       fn(APP, "static void forget_owner_links(void) {"))
-        # An owner change's restart erases what was written back since, before the RAM goes (owner_data.h).
+        # An owner change's restart erases what was written back since, before the RAM goes (owner_data.h), on the
+        # full-UI Wi-Fi setup's restart too, which keeps the gate until then.
         self.assertIn("owner_data_sweep_at_restart();", fn(APP, "static void restart_after_setup_reset(void) {"))
+        then = APP[APP.index('ESP_LOGI(TAG, "paired; restarting to connect without BLE");'):]
+        self.assertTrue(then.startswith('ESP_LOGI(TAG, "paired; restarting to connect without BLE");\n'
+                                        '    vTaskDelay(pdMS_TO_TICKS(2000));  // let auth_ok reach the phone\n'
+                                        '    restart_after_setup_reset();'))
+        self.assertLess(then.index("    return;"), then.index("done:"))
+        # SAFE mode finishes an owner change's late part before a setup there can take the gadget.
+        safe = fn(APP, "static void __attribute__((noreturn)) run_safe_bluetooth_only(void) {")
+        self.assertLess(safe.index("boot_finish_late(setup_complete);"), safe.index("start_ble_setup_server_if_needed();"))
         # A Wi-Fi gadget's re-setup restarts once auth_ok is out too, as a token-only one does (owner_data.h).
         provision = fn(APP, "static void on_provision(")
         wifi_commit = provision[provision.index('stop_setup_ble("provision");'):]

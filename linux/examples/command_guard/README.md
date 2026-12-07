@@ -188,7 +188,8 @@ await service.run()
 
 Every decision is appended to a JSONL ledger (default
 `/var/lib/musegadget-guard/ledger.jsonl`, outside the client's state directory,
-which unpairing clears). Each row records the command, a
+which unpairing clears; a `guard-ledger.jsonl` an earlier version left there
+stays). Each row records the command, a
 *summary* of its parameters, both layers' outcomes, the final decision and
 the reason — plus a hash chain: `hash = sha256(prev_hash + canonical row)`,
 so editing any earlier row breaks every later hash.

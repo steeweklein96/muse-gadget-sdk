@@ -149,7 +149,10 @@ unpairing, `pairing.json` holds the device tokens, and `error_report.json`
 exists only while the service runs or a crash report waits to be sent.
 Unpairing (`musegadget unpair`, the Muse removing the device, a revoked
 token) removes everything there but `config.KEEP_FILES` (the identity, the SDK
-token and that run record), so a file added later goes with the owner too. The local socket is
+token, that run record and the pairing lock), so a file added later goes with
+the owner too; the pairing goes last. Pairing, token rotation and unpairing hold
+`config.owner_lock()`, so an unpair for an older pairing leaves a newer one. A
+directory with no `identity.json` gives up only its pairing. The local socket is
 `/run/musegadget/musegadget.sock`, owned by root and the run-as account's group.
 Besides messages, a local client can send `{"op": "muse_name"}` to get
 `{"ok": true, "muse_name": "..."}`: the name the user gave their Muse, or null

@@ -2487,8 +2487,8 @@ static void on_provision(const char *ssid, const char *password,
 #if PAIR_THEN_RESTART
     ESP_LOGI(TAG, "paired; restarting to connect without BLE");
     vTaskDelay(pdMS_TO_TICKS(2000));  // let auth_ok reach the phone
-    stack_monitor_record(NULL);
-    muse_restart_soon_after(MUSE_RESTART_SETUP, SETUP_RESTART_DELAY_MS);   // the restart task
+    restart_after_setup_reset();   // an owner change's too: its last sweep with it
+    return;   // the gate stays held: nothing else starts before the restart
 #endif
 #endif  // !CONFIG_MUSE_GADGET_BLE_STANDALONE
 
@@ -4903,6 +4903,7 @@ static void __attribute__((noreturn)) run_safe_bluetooth_only(void) {
     ESP_LOGW(TAG, "SAFE mode: Bluetooth only (Link setup, musegadgets, the BLE update); "
                   "Wi-Fi, the Muse session and Wi-Fi OTA stay off this boot");
     bool setup_complete = config_setup_complete();
+    boot_finish_late(setup_complete);   // before a setup here can take the gadget: no old bonds or lock for it
     s_setup_stage = setup_complete ? "done" : "idle";
     start_ble_setup_server_if_needed();
     muse_bootguard_set_reachable(ble_server_ever_reachable);

@@ -398,13 +398,14 @@ void muse_battery_init(void)
     s_lock = xSemaphoreCreateMutex();
     /* "rtc": the run kept in RTC memory goes with this namespace. An owner change erases the namespace
      * (main/owner_data.c), so the run the last owner's restart left in RTC memory is dropped with it. */
-    bool rtc_ok = true;   /* no NVS to tell by: as it was */
     if (nvs_open(NVS_NS, NVS_READWRITE, &s_nvs) != ESP_OK) {
         s_nvs = 0;
     } else {
         uint8_t witness = 0;
-        rtc_ok = nvs_get_u8(s_nvs, "rtc", &witness) == ESP_OK;
-        if (!rtc_ok && nvs_set_u8(s_nvs, "rtc", 1) == ESP_OK) nvs_commit(s_nvs);
+        if (nvs_get_u8(s_nvs, "rtc", &witness) != ESP_OK) {
+            s_saved.magic = 0;   /* gone for every later boot too, before the new witness can vouch for it */
+            if (nvs_set_u8(s_nvs, "rtc", 1) == ESP_OK) nvs_commit(s_nvs);
+        }
         nvs_get_u16(s_nvs, "boots", &s_boots);
         uint16_t lowbat = 0;
         if (nvs_get_u16(s_nvs, "lowbat_mv", &lowbat) == ESP_OK) {
@@ -415,8 +416,7 @@ void muse_battery_init(void)
         }
     }
     size_t n = SAVED_MAX;
-    if (rtc_ok && s_saved.magic == SAVED_MAGIC && s_saved.len < SAVED_MAX &&
-        s_saved.sum == checksum(s_saved.json, s_saved.len)) {
+    if (s_saved.magic == SAVED_MAGIC && s_saved.len < SAVED_MAX && s_saved.sum == checksum(s_saved.json, s_saved.len)) {
         s_prev = alloc(s_saved.len + 1);
         memcpy(s_prev, s_saved.json, s_saved.len);
     } else if (s_nvs && nvs_get_blob(s_nvs, "run", NULL, &n) == ESP_OK && n < SAVED_MAX) {

@@ -114,6 +114,7 @@ static atomic_bool s_files_busy;                /* a boot's wipe of the last run
 #endif
 static atomic_bool s_forgot;                    /* a forget this run: what the owner's settings left in RAM goes at a restart */
 static atomic_bool s_forgot_wifi;               /* ... one that forgot Wi-Fi */
+static atomic_bool s_late_done;                 /* ... and its late part, once the pairing's erase was verified */
 static atomic_bool s_short_of_room;             /* the last forget failed only for a mark NVS had no room for */
 
 /* ESP_ERR_NOT_FOUND only when the table has no such partition; any other error (an allocation that failed) is
@@ -244,7 +245,7 @@ static bool erase_entry(const char *ns, const char *key)
 }
 
 #define BATCH 16      /* entries listed per pass: the iterator's entries move as they're erased */
-#define PASSES 128    /* 2048 entries, more than any NVS partition here holds */
+#define PASSES 1024   /* 16384 entries, more than any NVS partition here holds; a pass that finds none ends it */
 
 typedef struct {
     char ns[NVS_NS_NAME_MAX_SIZE], key[NVS_KEY_NAME_MAX_SIZE];
@@ -517,6 +518,7 @@ bool owner_data_forget_late(bool bonds)
     }
     ok = sweep(bonds ? LATE_BONDS : LATE, false) && ok;
     if (ok && owed(MARK_NS, LATE_KEY, false) && !mark(MARK_NS, LATE_KEY, false, NULL)) ok = false;   /* none: nothing written */
+    if (ok) atomic_store(&s_late_done, true);
     return ok;
 }
 
@@ -562,10 +564,13 @@ bool owner_data_restart_owed(void)
 }
 
 /* The restart's own step (muse_restart_set_pre()): whatever a component wrote back since the forget (a setting saved
- * from what it held in RAM) goes before the RAM does. */
+ * from what it held in RAM) goes before the RAM does, in each part this run did. Its own failure changes nothing: the
+ * forget's marks, not this, carry what a power cut stopped. */
 static void sweep_at_restart(void)
 {
-    if (atomic_load(&s_forgot)) (void)sweep(EARLY, atomic_load(&s_forgot_wifi));
+    if (!atomic_load(&s_forgot)) return;
+    (void)sweep(EARLY, atomic_load(&s_forgot_wifi));
+    if (atomic_load(&s_late_done)) (void)sweep(LATE, false);   /* never the bonds: a new owner's phone may keep its own */
 }
 
 void owner_data_sweep_at_restart(void)

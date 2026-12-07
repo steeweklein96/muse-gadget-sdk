@@ -306,8 +306,11 @@ class BatteryTest(HarnessCase):
         self.assertEqual(kept, as_saved(stopped))
         # ... and the restart after an owner change, whose wipe erased the namespace (main/owner_data.c), doesn't.
         Path(flash).unlink()
-        gone, = self.run_harness(f"load {rtc}", f"flash {flash}", "boot 3", "k")
+        gone, = self.run_harness(f"load {rtc}", f"flash {flash}", "boot 3", "k", f"save {rtc}")
         self.assertEqual(gone, None)
+        # Nor any warm boot after it, once the new namespace is there again.
+        still, = self.run_harness(f"load {rtc}", f"flash {flash}", "boot 3", "k")
+        self.assertEqual(still, None)
 
     def test_saved_on_battery(self) -> None:
         rtc = str(Path(self.tmp.name) / "rtc")

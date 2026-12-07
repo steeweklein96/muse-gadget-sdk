@@ -657,6 +657,15 @@ static void the_restart_erases_what_was_written_back(void) {
     put_u8("phy", "cal_data", 1);
     s_pre();
     assert(!find("mg", "settings") && !find(MUSE_SETTINGS_NS, MUSE_SETTINGS_KEY_SSID) && find("phy", "cal_data"));
+    /* Once the late part ran this boot, the restart takes what came back there too, but never the bonds. */
+    put_u8(MUSE_LINK_NS, "voice_volume", 3);
+    s_pre();
+    assert(find(MUSE_LINK_NS, "voice_volume"));
+    assert(owner_data_forget_late(true));
+    put_u8(MUSE_LINK_NS, "voice_volume", 3);                       /* a dial save still pending at the late part */
+    put_u8("nimble_bond", "peer_sec_1", 1);                        /* a new owner's phone */
+    s_pre();
+    assert(!find(MUSE_LINK_NS, "voice_volume") && find("nimble_bond", "peer_sec_1"));
     printf("the restart erases what was written back\n");
 }
 
