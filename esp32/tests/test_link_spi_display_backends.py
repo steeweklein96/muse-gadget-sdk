@@ -34,6 +34,7 @@ NOISE_CPP = ROOT / "main" / "noise_control.cpp"
 
 ST7789_BACKENDS = (
     "CONFIG_HOMEHUB_LED_BACKEND_IDEASPARK_ST7789",
+    "CONFIG_HOMEHUB_LED_BACKEND_IDEASPARK_114_ST7789",
     "CONFIG_HOMEHUB_LED_BACKEND_WAVESHARE_C6_ST7789",
 )
 CYD = "CONFIG_HOMEHUB_LED_BACKEND_CYD_ILI9341"
@@ -118,6 +119,7 @@ class SmallControlSessionTest(unittest.TestCase):
     def test_other_boards_keep_the_usual_profile(self) -> None:
         cases = {
             "ideaspark / C6 no PSRAM": {"CONFIG_HOMEHUB_LED_BACKEND_IDEASPARK_ST7789": 1},
+            "ideaspark-114 no PSRAM": {"CONFIG_HOMEHUB_LED_BACKEND_IDEASPARK_114_ST7789": 1},
             "Waveshare C6 LCD": {"CONFIG_HOMEHUB_LED_BACKEND_WAVESHARE_C6_ST7789": 1},
             "Muse with PSRAM": {"CONFIG_MUSE_ENABLED": 1, "CONFIG_SPIRAM": 1},
             "Muse with tunnel": {"CONFIG_MUSE_ENABLED": 1, "CONFIG_HOMEHUB_TUNNEL": 1},
