@@ -86,6 +86,21 @@ bool epd420_finish_image(bool decoded);
 // Clear the image and bring back the animation and title.
 void led_status_show_animation(void);
 
+// A short text notice (display.show_text): an optional title on its own line
+// plus wrapped body text, drawn over a blank screen with the status bars and
+// dot on top, like an image from led_status_draw_rect(). It stays until
+// led_status_show_animation() or another image or notice replaces it. Only
+// printable ASCII (0x20-0x7E) is drawn; any other byte shows as '?'. Fills
+// `result` with the lines drawn, the body characters shown and whether the
+// body was cut off. Returns false without a display.
+typedef struct {
+    int lines;
+    int chars;
+    bool truncated;
+} led_show_text_result_t;
+bool led_status_show_text(const char *title, const char *body,
+                          led_show_text_result_t *result);
+
 // What the voice chat is doing, shown on the LED ring in place of the
 // connection status until it is back to idle. An error flashes red three
 // times and then returns to idle by itself.

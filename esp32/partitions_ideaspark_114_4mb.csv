@@ -17,7 +17,10 @@
 # display. Single factory app slot: with no PSRAM the app, display buffers
 # and TLS session don't leave room for a second OTA slot, so OTA updates are
 # not available on this board (status-backend port, ideaspark pattern).
-# A full reflash wipes pairing and Wi-Fi credentials.
+# A plain reflash (write-flash @flash_args) writes only the bootloader,
+# partition table, phy_init and app; it does NOT touch the NVS partition at
+# 0x11000, so pairing, Wi-Fi credentials and the SDK token stored in NVS
+# survive it. Only `erase-flash` (or an explicit NVS erase) wipes them.
 #
 # Like the main table, the partition table lives at
 # CONFIG_PARTITION_TABLE_OFFSET=0x10000 (see sdkconfig.defaults), so the

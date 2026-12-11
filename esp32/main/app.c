@@ -3116,12 +3116,39 @@ static bool start_discover_task(discover_task_args_t *args) {
 #if CONFIG_HOMEHUB_DISPLAY_COMMANDS
 // ---- Image download ----------------------------------------------------------
 
+// Generation of the screen content last shown by display.show_text: a newer
+// notice, a display.show_animation or a finished image draw bumps it, so an
+// expiry task from an older notice can tell it is stale and do nothing.
+static uint32_t s_show_text_generation = 0;
+
+typedef struct {
+    uint32_t generation;
+    uint32_t delay_ms;
+} show_text_expire_args_t;
+
+// Wait out a notice's duration, then bring the animation back — unless
+// something newer has replaced the notice since (generation check).
+static void show_text_expire_task(void *arg) {
+    show_text_expire_args_t *args = arg;
+    uint32_t generation = args->generation;
+    uint32_t delay_ms = args->delay_ms;
+    free(args);
+    vTaskDelay(pdMS_TO_TICKS(delay_ms));
+    if (generation == s_show_text_generation) {
+        led_status_show_animation();
+    }
+    vTaskDelete(NULL);
+}
+
 typedef struct {
     noise_ctrl_session_generation_t session_generation;
     char request_id[64];
 } draw_url_ctx_t;
 
 static void draw_url_done(const image_fetch_result_t *r, void *user) {
+    // An image replaces whatever notice was showing: a stale expiry must not
+    // clear it later.
+    s_show_text_generation++;
     draw_url_ctx_t *ctx = user;
     cJSON *result = cJSON_CreateObject();
     cJSON_AddBoolToObject(result, "ok", r->ok);
@@ -3795,9 +3822,65 @@ static cJSON *on_ws_command(
         return async;
     }
     if (strcmp(command, "display.show_animation") == 0) {
+        // Cancels a pending show_text expiry: the animation is already back.
+        s_show_text_generation++;
         led_status_show_animation();
         cJSON *result = cJSON_CreateObject();
         cJSON_AddBoolToObject(result, "ok", true);
+        return result;
+    }
+    if (strcmp(command, "display.show_text") == 0) {
+        // A short text notice (title + wrapped body) on the status screen.
+        // Weather and reminders arrive as this command, not as their own:
+        // Muse puts the whole message in `text`, e.g. the weather of
+        // Parnamirim or a reminder, with a short `title`.
+        cJSON *text = cJSON_GetObjectItem(params, "text");
+        if (!cJSON_IsString(text) || !text->valuestring || !text->valuestring[0]) {
+            return command_error("missing_param", "text is required");
+        }
+        cJSON *title = cJSON_GetObjectItem(params, "title");
+        if (title && !cJSON_IsString(title)) {
+            return command_error("invalid_params", "title must be a string");
+        }
+        int duration_ms = 10000;  // default: long enough to read a short notice
+        cJSON *dur = cJSON_GetObjectItem(params, "duration_ms");
+        if (dur) {
+            // int_param() is not available here: it lives in the
+            // CONFIG_HOMEHUB_NET_FORWARD block, off on this no-tunnel build.
+            if (!cJSON_IsNumber(dur) || dur->valuedouble < 0 ||
+                dur->valuedouble > 600000 || dur->valuedouble != dur->valueint) {
+                return command_error("invalid_params",
+                                     "duration_ms must be an integer from 0 to 600000");
+            }
+            duration_ms = dur->valueint;
+        }
+        led_show_text_result_t shown = {0};
+        if (!led_status_show_text(title && title->valuestring ? title->valuestring : "",
+                                  text->valuestring, &shown)) {
+            return command_error("no_display", "this gadget has no display");
+        }
+        s_show_text_generation++;
+        bool expires = false;
+        if (duration_ms > 0) {
+            show_text_expire_args_t *args = calloc(1, sizeof(*args));
+            if (args) {
+                args->generation = s_show_text_generation;
+                args->delay_ms = (uint32_t)duration_ms;
+                if (xTaskCreate(show_text_expire_task, "show_text_exp", 2048, args, 2,
+                                NULL) == pdPASS) {
+                    expires = true;
+                } else {
+                    free(args);
+                }
+            }
+        }
+        cJSON *result = cJSON_CreateObject();
+        cJSON_AddBoolToObject(result, "ok", true);
+        cJSON_AddNumberToObject(result, "lines", shown.lines);
+        cJSON_AddNumberToObject(result, "chars_shown", shown.chars);
+        cJSON_AddBoolToObject(result, "truncated", shown.truncated);
+        cJSON_AddNumberToObject(result, "duration_ms", duration_ms);
+        cJSON_AddBoolToObject(result, "expires", expires);
         return result;
     }
 #endif

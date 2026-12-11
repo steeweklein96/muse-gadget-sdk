@@ -1,0 +1,119 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# ideaspark ESP32 with a 1.14 inch 135x240 ST7789 display, flash 4 MB
+# (CONFIRMED — the user's board is an ESP32-D0WD rev v1.1 with 4 MB flash),
+# CH340 USB-UART bridge. Load last, after sdkconfig.defaults (see README.md
+# in this directory).
+#
+# Variant of sdkconfig.ideaspark-114-v11 for chip revision v1.1. The v3.0 profile
+# cannot boot on this chip: it requires REV_MIN 3.0 and signs the app with
+# the Secure Boot V2 (RSA) scheme, which the ESP32 only supports from
+# revision 3.0. This variant is UNSIGNED: the app is not signed and OTA is
+# not available (the partition table is single-app, no OTA slot, as before),
+# so updates are a full reflash. A plain reflash (write-flash @flash_args)
+# writes only the bootloader (0x1000), partition table (0x10000), phy_init
+# (0x17000) and app (0x20000); the NVS partition at 0x11000 is not written,
+# so pairing, Wi-Fi credentials and the SDK token stored in NVS survive it —
+# only `erase-flash` (or an explicit NVS erase) wipes them. The v11 overlay
+# and REVISAO_V11.md said a reflash wipes pairing; that was wrong, see
+# REVISAO_V12.md §5 for the evidence.
+# v12 adds display.show_text (a title + wrapped body notice on the 135x240
+# screen, main/led_status.c, main/app.c, main/noise_control.cpp); nothing
+# else changes vs. v11: same pins, gaps, geometry, partition, REV_MIN_1_1,
+# unsigned app, no PSRAM, no tunnel.
+# Data source: the user's working firmware for this 1.14 inch board
+# (mini-llm-ptbr/firmware-ptbr: platformio.ini build_flags and
+# src/main.cpp:215-218) — display pins, 135x240 resolution, backlight
+# on GPIO32 active high, SPI at 40 MHz. The 1.9 inch ideaspark profile
+# (sdkconfig.ideaspark) uses the same pins; only the panel geometry
+# and the flash size differ. The panel gaps (52, 40) in
+# main/led_status.c are a hypothesis, not from that firmware — see
+# MAPA_ADAPTACAO.md.
+#
+# This is a bench profile for a classic ESP32 (Xtensa dual core, 2.4 GHz Wi-Fi,
+# BLE 4.2, no PSRAM). It overrides the ESP32-C5 assumptions in
+# sdkconfig.defaults; C5-only options there are ignored for this target.
+CONFIG_IDF_TARGET="esp32"
+CONFIG_MUSE_DEVICE_MODEL_ID="muse-gadget-ideaspark-114-v12"
+CONFIG_MUSE_DEVICE_MODEL_NAME="ideaspark ESP32 with 1.14-inch display (rev 1.1, unsigned, v12)"
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+
+# No status LED: the display shows the status colour in edge bars.
+CONFIG_HOMEHUB_LED_BACKEND_IDEASPARK_114_ST7789=y
+# Advertise as <prefix>-Disp-XXXXXX to tell this board apart from real devices:
+# MuseGadget-Disp with the default prefix.
+CONFIG_HOMEHUB_BLE_NAME_SUFFIX="-Disp"
+# BOOT button, active low.
+CONFIG_HOMEHUB_BUTTON_GPIO=0
+
+# The user's chip is an ESP32-D0WD rev v1.1, so REV_MIN is 1.1
+# (REV_MIN_FULL=101). The v3.0 profile's REV_MIN_3 would make the bootloader
+# refuse to boot this chip, and the Secure Boot V2 (RSA) app-signing scheme
+# it uses is only available with REV_MIN_FULL >= 300
+# (SECURE_BOOT_V2_RSA_SUPPORTED in bootloader/Kconfig.projbuild). This
+# variant therefore disables app signing entirely (see below); no
+# CONFIG_SECURE_SIGNED_APPS_RSA_SCHEME line here — that symbol is
+# unavailable with REV_MIN 101.
+CONFIG_ESP32_REV_MIN_1_1=y
+
+# Unsigned variant: turn off the signed-apps options inherited from
+# sdkconfig.defaults (which signs with the RSA scheme). With signing off,
+# CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES and the signing key are inert.
+CONFIG_SECURE_SIGNED_APPS_NO_SECURE_BOOT=n
+CONFIG_SECURE_SIGNED_ON_UPDATE_NO_SECURE_BOOT=n
+CONFIG_SECURE_BOOT_BUILD_SIGNED_BINARIES=n
+
+# Flash 4 MB (CONFIRMED on the user's board) with a single-app table, no OTA
+# (CYD pattern). Unsigned variant: no signed OTA either — updates are a full
+# reflash. A plain reflash does NOT wipe pairing or Wi-Fi: write-flash only
+# touches 0x1000/0x10000/0x17000/0x20000, and NVS lives at 0x11000 (see the
+# header above); only erase-flash wipes them.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions_ideaspark_114_4mb.csv"
+CONFIG_ESPTOOLPY_FLASHMODE_DIO=y
+CONFIG_ESPTOOLPY_FLASHFREQ_80M=y
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+CONFIG_ESPTOOLPY_FLASHSIZE="4MB"
+
+# No PSRAM. mbedtls and every PSRAM-preferred buffer fall back to internal RAM.
+CONFIG_SPIRAM=n
+CONFIG_MBEDTLS_INTERNAL_MEM_ALLOC=y
+CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=n
+# 16 KB TLS records in both directions would cost 32 KB of internal RAM per
+# connection. Servers may still send 16 KB records, so only shrink outbound.
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096
+
+# Release the classic Bluetooth controller memory; pairing is BLE only.
+CONFIG_BTDM_CTRL_MODE_BLE_ONLY=y
+CONFIG_BTDM_CTRL_MODE_BR_EDR_ONLY=n
+CONFIG_BTDM_CTRL_MODE_BTDM=n
+
+# Fewer static Wi-Fi RX buffers (1.6 KB each, always resident). The RX block-ack
+# window may be at most twice the static buffer count.
+CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=8
+CONFIG_ESP_WIFI_RX_BA_WIN=16
+CONFIG_ESP_WIFI_TX_BA_WIN=16
+CONFIG_ESP_WIFI_DYNAMIC_TX_BUFFER_NUM=16
+
+# The ESP32 has far less IRAM than the C5; keep lwIP and Wi-Fi hot paths in
+# flash so the image links.
+CONFIG_LWIP_IRAM_OPTIMIZATION=n
+CONFIG_LWIP_EXTRA_IRAM_OPTIMIZATION=n
+CONFIG_ESP_WIFI_IRAM_OPT=n
+CONFIG_ESP_WIFI_RX_IRAM_OPT=n
+
+# No PSRAM: the home-network tunnel and network discovery do not fit next to
+# the control session. Only the control API to the VM is available.
+CONFIG_HOMEHUB_TUNNEL=n

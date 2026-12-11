@@ -348,6 +348,25 @@ _Static_assert(LCD_TITLE_Y >= LCD_BAR_ROWS && LCD_TITLE_Y >= LCD_DOT_Y + LCD_DOT
 #define LCD_TITLE_STRIPE_ROWS 8
 // Full-width rows that fit s_anim_buf.
 #define LCD_IMAGE_MAX_ROWS (LCD_ANIM_BUF_PIXELS / LCD_H_RES)
+// Text notice (display.show_text) layout: the title at scale 2 just below the
+// top bar, the body at scale 1 below it, word-wrapped. On the 135x240 panel
+// that is 11 title characters, 22 body columns and 19 body lines with a
+// title (21 without one).
+#define SHOW_TEXT_TITLE_SCALE 2
+#define SHOW_TEXT_TITLE_ROWS (PIXEL_FONT_HEIGHT * SHOW_TEXT_TITLE_SCALE)
+#define SHOW_TEXT_TITLE_Y (LCD_BAR_ROWS + 4)
+#define SHOW_TEXT_TITLE_MAX_CHARS \
+    (LCD_H_RES / ((PIXEL_FONT_WIDTH + 1) * SHOW_TEXT_TITLE_SCALE))
+#define SHOW_TEXT_BODY_COLS (LCD_H_RES / (PIXEL_FONT_WIDTH + 1))
+#define SHOW_TEXT_BODY_PITCH (PIXEL_FONT_HEIGHT + 2)
+#define SHOW_TEXT_BODY_GAP 6
+// One 8-row text stripe must fit s_anim_buf on every status screen.
+_Static_assert(PIXEL_FONT_HEIGHT * LCD_H_RES <= LCD_ANIM_BUF_PIXELS,
+               "text stripe does not fit the animation buffer");
+_Static_assert(SHOW_TEXT_TITLE_Y + SHOW_TEXT_TITLE_ROWS + SHOW_TEXT_BODY_GAP +
+                       PIXEL_FONT_HEIGHT <=
+                   LCD_V_RES - LCD_BAR_ROWS,
+               "text notice does not fit even one body line");
 #endif
 
 static SemaphoreHandle_t s_mutex = NULL;
@@ -1859,6 +1878,146 @@ static bool lcd_draw_image_rect(int x, int y, int w, int h, const void *pixels) 
     xSemaphoreGive(s_lcd_lock);
     return ok;
 }
+
+// ---- display.show_text word wrap (host-tested: tests/test_show_text_wrap.py) ----
+// Emit the next wrapped line from *cursor into `out` (at most `cols` chars
+// plus the NUL). Returns false when nothing is left. A '\n' ends the line
+// (an empty line for a bare '\n'); otherwise the line breaks at the last
+// space that fits, or hard-breaks a word longer than `cols`. Leading spaces
+// of the next line are skipped. Pure: no display state.
+static bool show_text_next_line(const char **cursor, int cols, char *out) {
+    const char *p = *cursor;
+    if (!p || cols <= 0) return false;
+    if (*p == '\n') {
+        out[0] = '\0';
+        *cursor = p + 1;
+        return true;
+    }
+    while (*p == ' ') p++;
+    if (*p == '\0') {
+        *cursor = p;
+        return false;
+    }
+    if (*p == '\n') {
+        out[0] = '\0';
+        *cursor = p + 1;
+        return true;
+    }
+    // The line's extent: up to cols chars, or the next newline, or the end.
+    int n = 0;
+    while (n < cols && p[n] != '\0' && p[n] != '\n') n++;
+    int end = n;
+    // Cut only mid-word or mid-line: a space, newline or the end right at the
+    // boundary means the line is complete as it stands.
+    bool cut = p[n] != '\0' && p[n] != '\n' && p[n] != ' ';
+    if (cut) {
+        // Break at the last space inside the line, if there is one past the
+        // first character; otherwise hard-break the word at cols.
+        int br = -1;
+        for (int i = n - 1; i > 0; i--) {
+            if (p[i] == ' ') {
+                br = i;
+                break;
+            }
+        }
+        if (br > 0) end = br;
+    }
+    for (int i = 0; i < end; i++) out[i] = p[i];
+    out[end] = '\0';
+    const char *next = p + end;
+    if (*next == '\n') {
+        next++;
+    } else {
+        // Broke at a space (or exactly at a word boundary): skip the spaces
+        // for the next line. A mid-word hard break lands on a letter, so
+        // this skips nothing there.
+        while (*next == ' ') next++;
+    }
+    *cursor = next;
+    return true;
+}
+// ---- end show_text_next_line ----
+
+// Draw one stripe of notice text into s_anim_buf and onto the panel. Caller
+// holds s_lcd_lock. `line` holds at most SHOW_TEXT_BODY_COLS chars (or the
+// title, at most SHOW_TEXT_TITLE_MAX_CHARS); `scale` is 1 for the body, 2 for
+// the title. The stripe is `rows` high starting at `y0`, showing glyph rows
+// `glyph_y0` onwards (the title's 16 rows go in two 8-row stripes). The title
+// is centred, the body starts at the left edge. Bytes outside printable ASCII
+// show as '?', like the agent title.
+static void lcd_show_text_stripe(int y0, int rows, const char *line, int scale,
+                                 bool centred, uint16_t fg, int glyph_y0) {
+    const int adv = PIXEL_FONT_WIDTH + 1;
+    int n = (int)strlen(line);
+    int w = n > 0 ? n * adv * scale - scale : 0;
+    int x0 = centred ? (LCD_H_RES - w) / 2 : 0;
+    if (x0 < 0) x0 = 0;
+    for (int r = 0; r < rows; r++) {
+        uint16_t *buf_line = s_anim_buf + r * LCD_H_RES;
+        int fy = glyph_y0 + r;
+        for (int x = 0; x < LCD_H_RES; x++) {
+            int fx = x - x0;
+            bool on = false;
+            if (fy >= 0 && fy < PIXEL_FONT_HEIGHT * scale && fx >= 0 && fx < w) {
+                int col = fx / scale;
+                int gx = col % adv;
+                unsigned char ch = (unsigned char)line[col / adv];
+                if (ch < PIXEL_FONT_FIRST || ch > PIXEL_FONT_LAST) ch = '?';
+                on = gx < PIXEL_FONT_WIDTH &&
+                     (pixel_font[ch - PIXEL_FONT_FIRST][gx] >> (fy / scale) & 1);
+            }
+            buf_line[x] = on ? fg : 0;
+        }
+    }
+    lcd_overlay_rect(s_anim_buf, 0, y0, LCD_H_RES, rows);
+    lcd_draw(0, y0, LCD_H_RES, y0 + rows, s_anim_buf);
+}
+
+// Render a text notice over a blank screen; the animation task skips drawing
+// while s_image_mode is set, so it stays until led_status_show_animation().
+// Caller holds no locks; takes s_lcd_lock for the whole render.
+static bool lcd_show_text(const char *title, const char *body,
+                          led_show_text_result_t *result) {
+    if (!title) title = "";
+    if (!body) body = "";
+    led_show_text_result_t res = {0};
+    // Title: at most SHOW_TEXT_TITLE_MAX_CHARS, cut off past that.
+    char title_buf[SHOW_TEXT_TITLE_MAX_CHARS + 1];
+    int tn = (int)strlen(title);
+    if (tn > SHOW_TEXT_TITLE_MAX_CHARS) tn = SHOW_TEXT_TITLE_MAX_CHARS;
+    memcpy(title_buf, title, (size_t)tn);
+    title_buf[tn] = '\0';
+    bool has_title = tn > 0;
+    int body_y0 = has_title ? SHOW_TEXT_TITLE_Y + SHOW_TEXT_TITLE_ROWS + SHOW_TEXT_BODY_GAP
+                            : SHOW_TEXT_TITLE_Y;
+    int max_lines = (LCD_V_RES - LCD_BAR_ROWS - body_y0) / SHOW_TEXT_BODY_PITCH;
+    if (max_lines < 0) max_lines = 0;
+    uint16_t title_fg = lcd_px((rgb_t){0xff, 0xee, 0xde});  // the agent title's cream
+    uint16_t body_fg = lcd_px((rgb_t){0xff, 0xff, 0xff});
+    xSemaphoreTake(s_lcd_lock, portMAX_DELAY);
+    s_image_mode = true;
+    lcd_clear_rows(0, LCD_V_RES);
+    if (has_title) {
+        lcd_show_text_stripe(SHOW_TEXT_TITLE_Y, PIXEL_FONT_HEIGHT, title_buf,
+                             SHOW_TEXT_TITLE_SCALE, true, title_fg, 0);
+        lcd_show_text_stripe(SHOW_TEXT_TITLE_Y + PIXEL_FONT_HEIGHT, PIXEL_FONT_HEIGHT,
+                             title_buf, SHOW_TEXT_TITLE_SCALE, true, title_fg,
+                             PIXEL_FONT_HEIGHT);
+    }
+    const char *cursor = body;
+    char line[SHOW_TEXT_BODY_COLS + 1];
+    for (int i = 0; i < max_lines; i++) {
+        if (!show_text_next_line(&cursor, SHOW_TEXT_BODY_COLS, line)) break;
+        lcd_show_text_stripe(body_y0 + i * SHOW_TEXT_BODY_PITCH, PIXEL_FONT_HEIGHT,
+                             line, 1, false, body_fg, 0);
+        res.lines++;
+        res.chars += (int)strlen(line);
+    }
+    res.truncated = *cursor != '\0';
+    xSemaphoreGive(s_lcd_lock);
+    if (result) *result = res;
+    return true;
+}
 #endif
 
 bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t *pixels) {
@@ -1876,6 +2035,24 @@ bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t *pixels) {
     (void)w;
     (void)h;
     (void)pixels;
+    return false;
+#endif
+}
+
+bool led_status_show_text(const char *title, const char *body,
+                          led_show_text_result_t *result) {
+#if CONFIG_HOMEHUB_DISPLAY
+    if (!s_panel) return false;
+    return lcd_show_text(title, body, result);
+#elif CONFIG_HOMEHUB_LED_BACKEND_MUSE && CONFIG_HOMEHUB_DISPLAY_COMMANDS
+    (void)title;
+    (void)body;
+    (void)result;
+    return false;
+#else
+    (void)title;
+    (void)body;
+    (void)result;
     return false;
 #endif
 }

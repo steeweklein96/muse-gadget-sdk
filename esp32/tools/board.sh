@@ -25,6 +25,9 @@
 #   ideaspark-114-v11
 #              ideaspark ESP32 with a 1.14 inch ST7789 display, rev v1.1
 #              chip (unsigned app, no RSA signing)
+#   ideaspark-114-v12
+#              ideaspark ESP32 with a 1.14 inch ST7789 display, rev v1.1
+#              chip, with display.show_text (unsigned app, no RSA signing)
 #   c3-oled-042
 #              ESP32-C3 with a 0.42 inch 72x40 OLED status screen
 #   m5stack-corematrix
@@ -67,7 +70,7 @@
 # matching serial port, if there is exactly one.
 set -euo pipefail
 
-usage() { sed -n '16,67p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
+usage() { sed -n '16,70p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit "${1:-0}"; }
 
 [ $# -ge 1 ] || usage 2
 case "$1" in -h|--help) usage ;; esac
@@ -104,6 +107,12 @@ case "$BOARD" in
   ideaspark-114-v11)
     TARGET=esp32
     DEFAULTS="$DEFAULTS;devices/sdkconfig.ideaspark-114-v11"
+    # CH340 bridge, like the 1.9 inch ideaspark; same board, rev v1.1 chip.
+    PORTS="/dev/cu.usbserial-* /dev/cu.wchusbserial* /dev/ttyUSB*"
+    ;;
+  ideaspark-114-v12)
+    TARGET=esp32
+    DEFAULTS="$DEFAULTS;devices/sdkconfig.ideaspark-114-v12"
     # CH340 bridge, like the 1.9 inch ideaspark; same board, rev v1.1 chip.
     PORTS="/dev/cu.usbserial-* /dev/cu.wchusbserial* /dev/ttyUSB*"
     ;;

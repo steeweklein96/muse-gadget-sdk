@@ -2222,6 +2222,44 @@ static char *build_register_json(void) {
 #endif
 #endif
         add_command(commands, "display.show_animation", restore, nullptr, nullptr);
+        {
+            // display.show_text: the gadget's own notice command. Weather and
+            // reminders come through it too (there is no weather.* command):
+            // Muse puts the whole message in `text`. ASCII only: anything
+            // outside printable ASCII shows as '?'.
+            char text_desc[1024];
+            snprintf(text_desc, sizeof(text_desc),
+                     "Show a short text notice on the %dx%d screen: an optional "
+                     "title on its own line, then the message wrapped to the "
+                     "screen. This is how to show weather, a reminder or any "
+                     "short message here: put the whole message in text, e.g. "
+                     "the weather in Parnamirim or a reminder, with a short "
+                     "title. Only printable ASCII (0x20-0x7E) is drawn; any "
+                     "other character shows as '?'. The title is cut off past "
+                     "%d characters and the body past the last line that fits; "
+                     "the reply says how many lines and characters were shown "
+                     "and whether the body was cut off. The notice stays until "
+                     "duration_ms passes, display.show_animation, or another "
+                     "image or notice replaces it.",
+                     disp_w, disp_h,
+                     disp_w / ((5 + 1) * 2));
+            cJSON *text_required = cJSON_CreateObject();
+            cJSON_AddItemToObject(text_required, "text",
+                                  string_param("The notice text to show."));
+            cJSON *text_optional = cJSON_CreateObject();
+            cJSON_AddItemToObject(text_optional, "title",
+                                  string_param("Short title on its own line."));
+            cJSON *ms_param = cJSON_CreateObject();
+            cJSON_AddStringToObject(ms_param, "type", "integer");
+            cJSON_AddStringToObject(ms_param, "description",
+                                    "How long to show it, in ms: 0 to 600000, "
+                                    "default 10000; 0 keeps it until "
+                                    "display.show_animation or another image or "
+                                    "notice replaces it.");
+            cJSON_AddItemToObject(text_optional, "duration_ms", ms_param);
+            add_command(commands, "display.show_text", text_desc, text_required,
+                        text_optional);
+        }
 #if CONFIG_MUSE_SESSION_IMAGE
         // A use case taught to Muse by this description alone (session_image.h):
         // what the command is for, what the screen takes, and how to get there.

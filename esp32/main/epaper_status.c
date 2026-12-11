@@ -632,6 +632,15 @@ bool led_status_draw_gray_done(int levels) {
 }
 #endif
 
+bool led_status_show_text(const char *title, const char *body,
+                          led_show_text_result_t *result) {
+    // Text notices are not implemented on the e-paper status screen.
+    (void)title;
+    (void)body;
+    (void)result;
+    return false;
+}
+
 void led_status_show_animation(void) {
     if (!s_ready) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);

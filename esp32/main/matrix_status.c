@@ -241,6 +241,15 @@ bool led_status_draw_rect(int x, int y, int w, int h, const uint16_t *pixels) {
 void led_status_draw_done(void) {
 }
 
+bool led_status_show_text(const char *title, const char *body,
+                          led_show_text_result_t *result) {
+    // Text notices are not implemented on the LED matrix.
+    (void)title;
+    (void)body;
+    (void)result;
+    return false;
+}
+
 void led_status_show_animation(void) {
     if (!s_panel) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
